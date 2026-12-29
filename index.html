@@ -260,6 +260,11 @@ form .primary{min-height:46px}
 .excerpt{white-space:pre-line}
 .job{gap:10px}.job b{font-size:16px}
 .job button{background:#363941;min-height:34px;font-size:13px}
+.steps{display:flex;gap:5px;text-align:center}
+.steps small{flex:1;border-top:4px solid var(--tile);padding-top:7px;font-size:12px}
+.steps .reached{border-color:var(--lime);color:var(--lime)}
+.entry[data-do^="progress:"] .ico{color:var(--lime)}
+#order select:disabled{opacity:1;color:#c9cbd1;appearance:none}
 .entries{gap:9px}
 .entry{padding:13px;gap:14px;background:#ffffff0a;justify-content:flex-start;text-align:left;border-radius:14px;width:100%;flex:none}
 .entry img,.entry video{width:88px;height:57px;border-radius:8px;object-fit:cover;flex:none}
@@ -269,6 +274,7 @@ form .primary{min-height:46px}
 .entry span{flex:1;min-width:0}
 .entry b,.author{display:block;white-space:nowrap;text-overflow:ellipsis;overflow:hidden}
 .meta .author{display:flex;min-width:0;justify-content:flex-start}
+.author span{overflow:hidden;text-overflow:ellipsis}
 .entry>svg{color:var(--muted)}
 .entry>svg:first-child{font-size:24px;color:var(--lime);margin-inline:8px}
 .entry small{margin-top:3px}
@@ -278,8 +284,12 @@ form .primary{min-height:46px}
 .result{align-items:center;text-align:center;padding:30px 10px}
 .result .ico{font-size:45px;color:var(--lime)}
 .result button{margin-top:16px;min-width:140px}
-.shot{font-size:14px;border-left:2px solid #c0fa587a;padding:8px 12px}
-.shot strong{margin-right:18px}
+.shot{display:grid;grid-template-columns:67px 1fr;align-items:center;gap:7px}
+.shot strong{font-size:13px;font-variant-numeric:tabular-nums}
+.shot textarea{padding:9px;line-height:1.45}
+.frame{background:var(--bg);border-radius:14px;overflow:hidden}
+.frame .banner{display:block;margin:auto;aspect-ratio:9/16;max-height:40vh;width:auto;object-position:76% center}
+.frame.landscape .banner{aspect-ratio:16/9;width:100%;max-height:none}
 .rituals{display:grid;grid-template-columns:repeat(4,1fr);gap:10px}
 .rituals button{flex-direction:column;gap:9px;background:var(--tile);padding:16px 3px;border-radius:12px;white-space:nowrap;font-size:14px}
 .rituals button:hover,.rituals button.active{color:var(--lime);background:#c0fa5819}
@@ -336,6 +346,10 @@ form .primary{min-height:46px}
 @media(max-width:575px){
   .filters{display:grid;grid-template-columns:repeat(7,1fr);gap:1px}
   .filters button{padding:0;min-width:0}
+}
+@media(orientation:landscape) and (max-height:500px){
+  .board{height:62vh;height:62dvh}
+  .modal-head{padding-block:8px}
 }
 @media(prefers-reduced-motion:reduce){
   *,*::before,*::after{transition:none!important;animation:none!important;scroll-behavior:auto!important}
@@ -542,7 +556,7 @@ function renderWorks(){
       <b>${escapeHTML(w.title)}</b>
     </button>
     <div class="meta">
-      ${button(w.author?'person:'+w.author:'me',avatar(w.author)+escapeHTML(people[w.author][0]),'','author')}
+      ${button(w.author?'person:'+w.author:'me',avatar(w.author)+'<span>'+escapeHTML(people[w.author][0])+'</span>','','author')}
       ${likes(w)}
     </div></article>`).join('')
 }
@@ -600,7 +614,36 @@ if(!modal.showModal){
     modal.onclose()
   }
 }
-const stack=[]
+const stack=[], forward=[]
+let showUpload=false
+function savePanel(){
+  $('video',modal)?.pause()
+  return [modal.firstElementChild,modal.className,modal.scrollTop,document.activeElement]
+}
+// 仅记录本次页面的层级。表单、用户作品及私密档案均不写入历史记录。
+const pageKey=Date.now()
+let useHistory=!!history.pushState
+function navigateBack(all=false){
+  if(useHistory&&history.state?.page===pageKey){
+    history.go(all?-history.state.depth:-1)
+  }else if(all)modal.close()
+  else restorePanel()
+}
+function back(){navigateBack()}
+function dismiss(){navigateBack(true)}
+window.addEventListener('popstate',e=>{
+  if(!modal.open)return
+  const depth=e.state?.page===pageKey?e.state.depth:0
+  if(!depth)return modal.close()
+  while(depth<=stack.length){
+    forward.push(savePanel())
+    restorePanel()
+  }
+  while(depth>stack.length+1&&forward.length){
+    stack.push(savePanel())
+    restorePanel(forward)
+  }
+})
 let toastTimer
 function toast(text){
   clearTimeout(toastTimer)
@@ -617,9 +660,11 @@ function clearToast(){
 }
 function panel(title,body,size='',replace=false){
   clearToast()
-  if(modal.open&&!replace) {
-    $('video',modal)?.pause()
-    stack.push([modal.firstElementChild,modal.className,modal.scrollTop,document.activeElement])
+  if(modal.open&&!replace)stack.push(savePanel())
+  if(useHistory&&(!modal.open||!replace)){
+    forward.length=0
+    try{history.pushState({page:pageKey,depth:stack.length+1},'')}
+    catch{useHistory=false}
   }
   modal.className=size
   modal.innerHTML=`<div class="panel">
@@ -631,10 +676,10 @@ function panel(title,body,size='',replace=false){
   const field=$('[autofocus]',modal)
   ;(field||$('.modal-head button',modal)).focus({preventScroll:true})
 }
-function back(){
-  if(!stack.length)return modal.close()
+function restorePanel(source=stack){
+  if(!source.length)return modal.close()
   clearToast()
-  const [last,size,y,focus]=stack.pop()
+  const [last,size,y,focus]=source.pop()
   modal.className=size
   modal.replaceChildren(last)
   last.refresh?.()
@@ -643,12 +688,16 @@ function back(){
   updateLikes()
 }
 modal.addEventListener('cancel',e=>{e.preventDefault();back()})
-modal.addEventListener('click',e=>{if(e.target===modal)modal.close()})
+modal.addEventListener('click',e=>{if(e.target===modal)dismiss()})
 modal.onclose=()=>{
   if(modal.open)return
   clearToast()
   modal.replaceChildren()
-  stack.length=0
+  stack.length=forward.length=0
+  if(showUpload){
+    showUpload=false
+    requestAnimationFrame(commands.square)
+  }
 }
 function form(id,fields,submit,hint=''){
   return `<form id="${id}">${fields}${hint?`<p class="hint">${hint}</p>`:''}<button class="primary">${submit}${icon('ArrowRight')}</button></form>`
@@ -659,8 +708,9 @@ function select(name,label,options){
 function input(name,label,placeholder,value='',max=32){
   return `<label>${label}<input name="${name}" required maxlength="${max}" placeholder="${placeholder}" value="${escapeHTML(value)}"></label>`
 }
-function area(label,placeholder,value=''){
-  return `<label>${label}<textarea name="brief" rows="4" required maxlength="600" placeholder="${placeholder}">${escapeHTML(value)}</textarea></label>`
+const briefLimit=1000
+function area(label,placeholder,value='',max=600){
+  return `<label>${label}<textarea name="brief" rows="4" required maxlength="${max}" placeholder="${placeholder}">${escapeHTML(value)}</textarea></label>`
 }
 function entry(action,image,title,sub,tail=icon('CaretRight')){
   return `<button class="entry" data-do="${action}">${image}<span><b>${escapeHTML(title)}</b><small>${escapeHTML(sub)}</small></span>${tail}</button>`
@@ -684,7 +734,8 @@ function updateLikes(){
   $$('.like').forEach(el=>el.outerHTML=likes(lookup(el.dataset.do.split(':')[1])))
 }
 const requests=[], applied=new Set()
-let joined=false
+let joined=false, introduction=''
+const licenses=new Set()
 const orders=[
   ['老街里的醒狮','30 秒非遗短片，想保留锣鼓声和巷子里的烟火气。','¥ 1,200','7 天'],
   ['一场蓝色的梦','15 秒竖屏，想拍一条鲸鱼从屋顶飞过的短片。','¥ 399','3 天'],
@@ -710,22 +761,27 @@ function join(job){
     ${area('作品介绍','说说你的代表作品和能提供的服务')}
     <input type="hidden" name="job" value="${job??''}">`,'开启接单体验','体验申请不会提交审核，也不会对外公开。'))
 }
-const pack='15 秒竖屏，3 个镜头，含 1 次小改。分镜确认后 72 小时交片。'
-function order(author='',brief='',ref='',custom=false){
+const pack='15 秒竖屏，3 个镜头，含 1 次小改。分镜确认后 72 小时交首版。'
+const specs=['15 秒竖屏 · 3 个镜头','横屏视频','剧本改编','真人肖像','长片或其他规格']
+function order(author='',brief='',ref='',spec=0){
   panel('委托创作',`${author?`<div class="profile">${avatar(author)}<div><b>${people[author][0]}</b><small>${people[author][1]}</small></div></div>`:''}
     ${form('order',`<input type="hidden" name="author" value="${author}">
     ${ref?`<div class="reference">${pic(ref)}参考作品《${lookup(ref).title}》</div>`:''}
-    ${area('你想做一条怎样的视频？','描述人物、场景、情绪或其他制作要求',brief)}
+    ${area('你想做一条怎样的视频？','描述人物、场景、情绪或其他制作要求',brief,briefLimit)}
+    ${select('spec','制作要求',specs)}
     <div class="pair">${select('price','预算',['¥ 399 体验套餐','¥ 800 以内','¥ 1,500 以内','单独询价'])}${select('usage','用途',['个人非商用','商业宣传'])}</div>
     <p class="note" id="quote">${pack} 个人非商用。</p>`,'模拟提交需求','仅在本次演示中保留，不会发送给他人或扣费。')}`)
-  const price=$('[name=price]')
-  if(custom)price.value='单独询价'
-  $('#order').onchange=()=>{
-    price.disabled=!!$('[name=usage]').selectedIndex
-    if(price.disabled)price.value='单独询价'
+  const f=$('#order'), {price,usage}=f.elements
+  f.elements.spec.selectedIndex=spec
+  f.elements.spec.disabled=!!spec
+  f.onchange=()=>{
+    const custom=!!(spec||f.elements.spec.selectedIndex||usage.selectedIndex)
+    if(custom)price.value='单独询价'
+    else if(price.disabled)price.selectedIndex=0
+    price.disabled=custom
     $('#quote').textContent=price.selectedIndex?'按用途、时长、交付要求和授权范围重新报价。':pack+' 个人非商用。'
   }
-  $('#order').onchange()
+  f.onchange()
 }
 function workPanel(w){
   const own=!w.author
@@ -744,9 +800,11 @@ function myPage(replace=false){
   const own=works.filter(w=>!w.author)
   const liked=works.filter(w=>w.liked)
   panel('我的主页',`<div class="profile big">${avatar(0)}<div><h3>${escapeHTML(people[0][0])}</h3><small>${joined?'创作人 · '+people[0][1]:'个人用户'}</small></div></div>
+   ${joined?`<p class="excerpt">${escapeHTML(introduction)}</p>`:''}
    <div class="actions">${button('publish','发布作品','CloudArrowUp','primary')}${button(joined?'jobs':'join',joined?'接单大厅':'成为创作人','FilmSlate')}</div>
    ${entry('archive',icon('LockKey'),'亲人档案','私密空间 · 虚构示例')}
-   <h4>我的委托与接单</h4>${requests.length||applied.size?`<div class="entries">${requests.map(r=>`<p class="note">${escapeHTML(r)}</p>`).join('')+Array.from(applied,i=>`<p class="note">已申请接单 · ${orders[i][0]}</p>`).join('')}</div>`:'<p>还没有订单，可以从喜欢的作品发起委托。</p>'}
+   <h4>我的委托与接单</h4>${requests.length||applied.size?`<div class="entries">${requests.map((r,i)=>entry('progress:'+i,icon('FilmSlate'),r.brief.replace(/\n/g,' · '),r.price+' · '+r.usage,`<strong>${stages[r.step][0]}</strong>`)).join('')+Array.from(applied,i=>`<p class="note">已申请接单 · ${orders[i][0]}</p>`).join('')}</div>`:'<p>还没有订单，可以从喜欢的作品发起委托。</p>'}
+   ${licenses.size?`<h4>剧本授权申请 · 模拟</h4>${scripts.filter(([id])=>licenses.has(id)).map(scriptEntry).join('')}`:''}
    <h4>我的作品</h4>${own.length?own.map(workEntry).join(''):'<p>本次还没有发布作品。</p>'}
    <h4>喜欢的作品</h4>${liked.length?liked.map(workEntry).join(''):'<p>点作品旁的爱心，在这里再找到它。</p>'}
    <p class="hint">本地体验，刷新后恢复示例数据。</p>`,'',replace)
@@ -754,6 +812,22 @@ function myPage(replace=false){
 }
 
 
+const stages=[
+  ['待确认','双方核对制作范围、报价和排期后，再开始制作分镜。','模拟确认报价与排期'],
+  ['核对分镜','核对每个镜头的内容和顺序。体验套餐从确认分镜起算 72 小时。','模拟确认分镜'],
+  ['首版验收','核对成片时长、画幅和内容。体验套餐含一次集中小改。','模拟验收通过'],
+  ['已验收','验收完成。正式版将在核对交付记录后结算。','返回'],
+  ['已撤回','已撤回这份模拟委托。','返回']
+]
+function progress(i,replace=false){
+  const r=requests[i]
+  const [status,tip,next]=stages[r.step]
+  panel('委托进度',`<div class="line"><h3>${status}</h3><strong>${r.price}</strong></div>
+    ${r.step<4?`<div class="steps">${stages.slice(0,4).map(([label],j)=>`<small class="${j<=r.step?'reached':''}">${label}</small>`).join('')}</div>`:''}
+    <p>${tip}</p><div class="note excerpt">${escapeHTML(r.to+' · '+r.usage+' · '+r.spec+'\n'+r.brief)}</div>
+    <p class="hint">流程演示 · 未发送订单、生成视频或发生支付。</p>
+    <div class="actions">${!r.step?button('withdraw:'+i,'撤回委托'):''}${button(r.step<3?'advance:'+i:'back',next,'','primary')}</div>`,'',replace)
+}
 const scripts=[
   ['rain','雨落骑楼','悬疑','12 分钟',699,'午夜的骑楼下，一辆黑色轿车停在雨里。失踪十年的邮差，从后座递出一封明天才会寄出的信。','外景　老城邮局门口　夜\n\n最后一节卷闸落下。陈伯撑开伞，鞋尖碰到一个牛皮纸信封。信封上，他自己的笔迹还没有干。\n\n车窗摇下。一个熟悉的声音问，“这回，你还寄吗？”'],
   ['summer','末班车去看海','青春','6 分钟',369,'回乡的女孩在老校服里摸出一张过期车票。车票背面写着一个她曾失约的日期。','外景　山坡车站　午后\n\n薄荷色的列车穿过树荫。站牌下，一个背着画板的男孩对着远处招了招手。\n\n小夏低头看车票。背面的铅笔字慢慢变成了今天。'],
@@ -786,11 +860,11 @@ function search(){
 }
 const family={name:'阿嬷',voice:'潮汕话，语气轻柔',character:'喜欢讲故事，记得每个人爱吃的菜'}
 function archive(refresh=false){
-  if(refresh)stack.pop()
   panel('亲人档案',`<div class="profile big">${pic('grandma')}<div><h3>${escapeHTML(family.name)}</h3><small>虚构人物 · 私密演示</small></div></div>
   <h4>声线与口音</h4><p>${escapeHTML(family.voice)}</p><h4>性格与回忆</h4><p>${escapeHTML(family.character)}</p>
   <p class="note">仅使用虚构示例。通话画面为 AI 模拟，不代表逝者本人或其真实意愿。不会开启摄像头、麦克风或采集人声。</p>
   <div class="actions">${button('edit','编辑示例','PencilSimple')}${button('call','模拟视频通话','VideoCamera','primary')}</div>`,'',refresh)
+  modal.firstElementChild.refresh=()=>archive(true)
 }
 function call(){
   panel('AI 模拟通话',`<div class="call">${pic('grandma')}<strong>AI 模拟 · 虚构人物</strong><div><h3>${escapeHTML(family.name)}</h3><p>通话界面预览，未接入音视频</p></div></div>
@@ -832,18 +906,27 @@ function story(data){
     ? ['雨停了，红裙倒映在海面上。','镜头仰起，蓝鲸从云后游过。','鲸尾掠过，风卷起红色裙摆。']
     : ['远景交代梦开始的地方。','镜头推近，放大梦里的细节。','拉远留白，画面慢慢淡出。']
   panel('梦境分镜',`${banner(id)}<h3>${data.style} · ${data.shape}</h3><p>${escapeHTML(data.brief)}</p>
-    <div class="entries">${shotPlan.map((s,i)=>`<div class="shot"><strong>${i*5}–${i*5+5} 秒</strong>${s}</div>`).join('')}</div>
-    <p class="hint">示例分镜与参考图，可带入画布调整，或交给创作人细化。</p>
-    <div class="actions">${button('dreamOrder','委托制作','FilmSlate')}${button('draft','进入画布','Stack','primary')}</div>`)
-  modal.firstElementChild.draft={id,landscape:data.shape.startsWith('16'),brief:`${data.style} · ${data.shape}\n${data.brief}`}
+    <div class="entries">${shotPlan.map((s,i)=>`<label class="shot"><strong>${i*5}–${i*5+5} 秒</strong><textarea rows="2" maxlength="100" required aria-label="镜头 ${i+1}">${s}</textarea></label>`).join('')}</div>
+    <p class="hint">可直接改写三个镜头，每镜最多 100 字。参考图为风格示例。</p>
+    <div class="actions">${button('dreamOrder','委托制作','FilmSlate')}
+    ${button('draft','进入画布','Stack','primary')}</div>`)
+  modal.firstElementChild.draft={id,landscape:data.shape.startsWith('16'),brief:`${data.style} · ${data.shape}\n${data.brief.trim()}`}
 }
-
+function useShots(toCanvas){
+  const fields=$$('.shot textarea',modal)
+  const empty=fields.find(el=>!el.value.trim())
+  if(empty){empty.focus();return toast('请写完三个镜头')}
+  const draft=modal.firstElementChild.draft
+  const brief=[draft.brief,...fields.map((el,i)=>`${i*5}–${i*5+5} 秒 · ${el.value.trim()}`)].join('\n')
+  if(toCanvas)return canvas({...draft,brief})
+  order('',brief,'',draft.landscape?1:0)
+}
 
 function canvas({id='whale',brief=lookup('whale').brief,landscape=false}={}){
   panel('AI 无限画布',`<div class="board">
     <div class="plane">
       <svg class="wire" width="1" height="1"><path stroke="currentColor" fill="none" stroke-width="2"/></svg>
-      <div class="node"><b>${icon('PencilSimple')}视频描述</b><textarea aria-label="视频描述" maxlength="700" rows="4">${escapeHTML(brief)}</textarea>
+      <div class="node"><b>${icon('PencilSimple')}视频描述</b><textarea aria-label="视频描述" maxlength="${briefLimit}" rows="4">${escapeHTML(brief)}</textarea>
         ${button('make','生成视频预览','Sparkle','primary')}</div>
       <div class="node"><b>${icon('FilmSlate')}样片预览</b>${banner(id)}
         <small>示例画面 · 15 秒</small>${button('canvasOrder','请创作人制作','','secondary')}</div>
@@ -861,7 +944,7 @@ function canvas({id='whale',brief=lookup('whale').brief,landscape=false}={}){
     $('.wire path',board).setAttribute('d',`M ${mid(a)} L ${mid(b)}`)
   }
   function reset(){
-    const narrow=board.clientWidth<630
+    const narrow=board.clientWidth<540
     nodes[0].style.left=nodes[0].style.top='0'
     nodes[1].style.left=narrow?'0':'350px'
     nodes[1].style.top=narrow?'280px':'0'
@@ -872,6 +955,15 @@ function canvas({id='whale',brief=lookup('whale').brief,landscape=false}={}){
     paint()
   }
   reset()
+  let width=board.clientWidth
+  if(window.ResizeObserver){
+    new ResizeObserver(()=>{
+      if(board.clientWidth&&board.clientWidth!==width){
+        width=board.clientWidth
+        reset()
+      }
+    }).observe(board)
+  }
   board.onpointerdown=e=>{
     if(e.target.closest('textarea,button,.zoom'))return
     e.preventDefault()
@@ -902,8 +994,8 @@ function canvas({id='whale',brief=lookup('whale').brief,landscape=false}={}){
     const description=$('textarea',board).value.trim()
     if(action==='canvasOrder'||action==='make'){
       if(!description)return toast('先写下视频描述')
-      if(action==='canvasOrder')return order('',description,'',landscape)
-      panel('视频预览',`${banner(id)}<h3>15 秒概念短片</h3><p>${escapeHTML(description)}</p>
+      if(action==='canvasOrder')return order('',description,'',landscape?1:0)
+      panel('视频预览',`<div class="frame ${landscape?'landscape':''}">${banner(id)}</div><h3>15 秒概念短片 · ${landscape?'16:9':'9:16'}</h3><p class="excerpt">${escapeHTML(description)}</p>
         <p class="note">当前是静态分镜示意。正式生成会根据描述制作一条短片。</p>
         ${button('back','返回画布','ArrowLeft','secondary')}`)
     }
@@ -919,30 +1011,29 @@ function publish(){
 }
 async function share(id){
   const w=lookup(id)
-  const text=`《${w.title}》 / ${people[w.author][0]} · 潮映 AI\n${w.brief}`
+  if(!w?.author)return
+  const text=`《${w.title}》 / ${people[w.author][0]} · 潮映 AI\nhttps://bert666lin.github.io/chaoying-ai/?work=${w.id}`
   try{
     await navigator.clipboard.writeText(text)
-    toast('已复制作品介绍，可粘贴分享')
+    toast('已复制作品链接，可粘贴到微信')
   }catch{
-    panel('分享作品',`<p>复制以下介绍，分享给朋友。</p><textarea aria-label="分享文案" readonly rows="5">${text}</textarea>`)
+    panel('分享作品',`<p>长按复制下方文字和链接，粘贴给朋友。</p><textarea aria-label="分享文案" readonly rows="4">${escapeHTML(text)}</textarea>`)
     $('textarea',modal).select()
   }
 }
-
 
 const commands={
   top:()=>window.scrollTo({top:0}),
   square:()=>$('#square').scrollIntoView(),
   prev:()=>slide(slideIndex-1),next:()=>slide(slideIndex+1),slide:i=>slide(+i),
-  search,filter,back,close:()=>modal.close(),
+  search,filter,back,close:dismiss,
   notices:()=>{
     $('.bell')?.classList.add('read')
     panel('消息',`<div class="entries">${entry('dream',pic('moon'),'用一场梦开始创作','选择风格，生成你的第一份分镜示例')}${entry('join',pic('clapper'),'创作人招募','试试用作品接单')}</div>`)
   },
   create:()=>panel('开始创作',`<div class="entries">${[...tools.slice(0,2),tools[3]].map(([key,title,sub,img])=>entry(key,pic(img),title,sub)).join('')}${entry('publish',icon('CloudArrowUp'),'发布作品','分享完成的作品')}</div>`),
   dream,example:()=>{ $('#dream textarea').value=lookup('whale').brief },
-  canvas,draft:()=>canvas(modal.firstElementChild.draft),
-  dreamOrder:()=>{const {brief,landscape}=modal.firstElementChild.draft;order('',brief,'',landscape)},
+  canvas,draft:()=>useShots(true),dreamOrder:()=>useShots(false),
   work:id=>workPanel(lookup(id)),copy:share,
   hire:id=>order(lookup(id).author,`我想做一条类似《${lookup(id).title}》风格的短片。`,id),
   like:id=>{const w=lookup(id);w.liked=!w.liked;updateLikes()},
@@ -951,13 +1042,16 @@ const commands={
     if(!w?.url)return
     URL.revokeObjectURL(w.url)
     works.splice(works.indexOf(w),1)
-    modal.close()
+    dismiss()
     renderWorks()
   },
   people:()=>peoplePanel(),find:()=>peoplePanel(false,true),
   jobs:()=>peoplePanel(true,!!$('.tabbar',modal)),
   joined:()=>stack[stack.length-1]?.[0].querySelector('.job')?back():peoplePanel(true,true),
   me:myPage,person:showPerson,order,join,
+  progress,
+  advance:i=>{requests[i].step++;progress(i,true)},
+  withdraw:i=>{requests[i].step=4;progress(i,true)},
   take:i=>{
     if(!joined)return join(i)
     applied.add(+i)
@@ -965,8 +1059,11 @@ const commands={
     toast('已模拟申请，可在我的主页查看')
   },
   scripts:()=>panel('剧本市场',`<p>从一段试读开始，挑选你想拍的故事。</p><div class="entries">${scripts.map(scriptEntry).join('')}</div><p class="hint">剧本与价格均为演示，不涉及真实交易。</p>`),
-  read,license:id=>done('授权申请预览',`《${scripts.find(s=>s[0]===id)[1]}》为示例剧本。模拟申请已完成，未发生付款或授权。`),
-  scriptOrder:id=>order('',`我想了解《${scripts.find(s=>s[0]===id)[1]}》的改编制作费用，需另行确认剧本授权。`,'',true),
+  read,license:id=>{
+    licenses.add(id)
+    done('授权申请预览',`《${scripts.find(s=>s[0]===id)[1]}》已记入「我的主页」。本次未付款，也未取得授权。`)
+  },
+  scriptOrder:id=>order('',`我想了解《${scripts.find(s=>s[0]===id)[1]}》的改编制作费用，需另行确认剧本授权。`,'',2),
   culture:()=>panel('潮汕空间',`<div class="entries places">${entry('temple',pic('shrine'),'云游庙宇','嵌瓷屋脊与潮汕民俗')}${entry('hall',pic('home'),'数字祠堂','私密档案与家族记忆')}</div><p class="hint">概念场景，非实地 1:1 复原。</p>`),
   temple,hall,archive,call,hang:back,
   history:()=>panel('家族记忆',`${banner('home')}<h3>逢年过节的那张桌子</h3><p>小时候，阿嬷总把折叠桌搬到天井。桌脚短了一截，她就拿旧报纸垫一垫。等到最后一个人回来，才端出那盘红桃粿。</p><p class="hint">虚构家史示例</p>`),
@@ -989,6 +1086,10 @@ document.addEventListener('submit',e=>{
   e.preventDefault()
   const f=e.target,data=Object.fromEntries(new FormData(f))
   for(const item of f.querySelectorAll('input[required],textarea[required]')){
+    if(item.maxLength>0&&item.value.length>item.maxLength){
+      item.focus()
+      return toast(`内容不能超过 ${item.maxLength} 字`)
+    }
     if(!item.value.trim()){
       item.focus()
       return toast('请填写有效内容')
@@ -998,12 +1099,14 @@ document.addEventListener('submit',e=>{
     case 'dream':return story(data)
     case 'family':
       Object.assign(family,{name:data.name,voice:data.voice,character:data.brief})
-      return archive(true)
+      return back()
     case 'order':
-      requests.unshift(`委托${data.author?people[data.author][0]:'创作人'} · ${data.usage==='个人非商用'?data.price:'单独询价'} · ${data.brief}`)
+      f.onchange()
+      requests.unshift({to:data.author?people[data.author][0]:'公开需求',usage:data.usage,price:f.elements.price.value,spec:f.elements.spec.value,brief:data.brief.trim(),step:0})
       return done('已生成委托预览','可以在「我的主页」查看。本次未对外发送，也未产生费用。')
     case 'join':
       joined=true
+      introduction=data.brief.trim()
       people[0]=[data.name.trim(),data.style]
       renderWorks()
       if(data.job!=='')applied.add(+data.job)
@@ -1016,14 +1119,25 @@ document.addEventListener('submit',e=>{
       const preview=document.createElement(video?'video':'img')
       const submit=$('button',f)
       submit.disabled=true
-      const cancel=()=>{URL.revokeObjectURL(url);submit.disabled=false}
-      preview.onerror=()=>{cancel();if(f.isConnected)toast('浏览器无法读取该文件，请换一个文件')}
+      const cancel=(message)=>{
+        clearTimeout(timer)
+        preview.onerror=preview.onloadedmetadata=preview.onload=null
+        URL.revokeObjectURL(url)
+        submit.disabled=false
+        if(message&&f.isConnected)toast(message)
+      }
+      const timer=setTimeout(()=>cancel('读取超时，请换一个文件重试'),12000)
+      preview.onerror=()=>cancel('浏览器无法读取该文件，请换一个文件')
       preview[video?'onloadedmetadata':'onload']=()=>{
-        if(!f.isConnected)return cancel()
+        clearTimeout(timer)
+        if(!f.isConnected||f.elements.file.files[0]!==file)return cancel()
+        if(video&&(!preview.videoWidth||!preview.videoHeight||!Number.isFinite(preview.duration)||preview.duration<=0))
+          return cancel('请选择有画面、可播放的视频文件')
+        preview.onerror=null
         works.unshift({url,video,author:0,id:'local'+Date.now(),tag:data.tag,title:data.title,brief:'仅本机可见，刷新即清除。',duration:video?'视频':'图片',views:'本地',likes:0,recent:Date.now()})
-        modal.close()
+        showUpload=true
         filter('全部')
-        commands.square()
+        dismiss()
       }
       preview.src=url
       break
@@ -1032,6 +1146,14 @@ document.addEventListener('submit',e=>{
   }
 })
 
+
+const shared=lookup(new URLSearchParams(location.search).get('work'))
+if(shared?.author){
+  const home=new URL(location.href)
+  home.searchParams.delete('work')
+  if(/^https?:$/.test(home.protocol))history.replaceState(null,'',home)
+  workPanel(shared)
+}
 
 </script></body>
 </html>
